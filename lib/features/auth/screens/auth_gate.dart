@@ -1,73 +1,77 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/di/app_dependencies.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/feature_snackbar.dart';
-import '../../../data/models/app_user.dart';
+import '../../../data/repositories/garden_repository.dart';
+import '../../../core/services/reminder_service.dart';
+import '../../garden/bloc/garden_bloc.dart';
+import '../../garden/widgets/reminder_sync.dart';
 import '../../main/main_shell.dart';
+import '../../settings/cubit/settings_cubit.dart';
+import '../bloc/auth_bloc.dart';
 import 'login_screen.dart';
 
-/// кореневий екран: слухає стан автентифікації firebase і показує
-/// головний екран для користувача, що увійшов, або екран входу
+/// кореневий екран: за станом AuthBloc показує вхід або головний екран
 /// завдяки цьому сеанс відновлюється після перезапуску застосунку
-class AuthGate extends StatefulWidget {
+class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
-  State<AuthGate> createState() => _AuthGateState();
-}
-
-class _AuthGateState extends State<AuthGate> {
-  StreamSubscription<AppUser?>? _subscription;
-  AppUser? _user;
-  bool _isLoaded = false; // чи прийшла перша подія від firebase
-
-  @override
-  void initState() {
-    super.initState();
-    _subscription = context.auth.userChanges().listen(_onUserChanged);
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel(); // відписуємось, щоб не було витоку памʼяті
-    super.dispose();
-  }
-
-  void _onUserChanged(AppUser? user) {
-    final isFirstEvent = !_isLoaded;
-    final wasSignedIn = _user != null;
-    final isSignedIn = user != null;
-
-    setState(() {
-      _user = user;
-      _isLoaded = true;
-    });
-
-    if (isFirstEvent) {
-      // перший запуск: firebase сам відновив збережений сеанс
-      if (isSignedIn) {
-        showAppSnackBar(context, 'Сеанс відновлено. Ви увійшли як ${user.email}');
-      }
-      context.analytics.logScreen(isSignedIn ? 'home' : 'login');
-      return;
-    }
-
-    if (wasSignedIn != isSignedIn) {
-      // вхід або вихід: прибираємо екрани, відкриті поверх
-      // (реєстрація, профіль), і показуємо потрібний кореневий екран
-      Navigator.of(context).popUntil((route) => route.isFirst);
-      context.analytics.logScreen(isSignedIn ? 'home' : 'login');
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!_isLoaded) return const _SplashScreen();
-    return _user == null ? const LoginScreen() : const MainShell();
+    // профіль змінився (нове імʼя чи фото) — оновлюємо документ users/{uid}
+    return BlocListener<AuthBloc, AuthState>(
+      listenWhen: (previous, current) =>
+          current.status == AuthStatus.authenticated &&
+          previous.status == AuthStatus.authenticated &&
+          (previous.user?.fullName != current.user?.fullName ||
+              previous.user?.photoUrl != current.user?.photoUrl),
+      listener: (context, state) => context
+          .read<GardenRepository>()
+          .syncUserProfile(state.user!)
+          .ignore(),
+      // BlocConsumer = BlocListener (одноразові дії) + BlocBuilder (перемальовка)
+      child: BlocConsumer<AuthBloc, AuthState>(
+        // реагуємо лише на зміну статусу (вхід/вихід), а не на зміну імені
+        listenWhen: (previous, current) => previous.status != current.status,
+        listener: (context, state) {
+          // прибираємо екрани, відкриті поверх (реєстрація, профіль)
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          final isSignedIn = state.status == AuthStatus.authenticated;
+          context.analytics.logScreen(isSignedIn ? 'home' : 'login');
+          if (isSignedIn) {
+            // після входу завантажуємо дані саду
+            context.read<GardenBloc>().add(GardenLoadRequested());
+            final user = state.user!;
+            // профіль користувача зберігаємо в документі users/{uid}
+            context.read<GardenRepository>().syncUserProfile(user).ignore();
+            if (state.isRestored) {
+              showAppSnackBar(context, 'Сеанс відновлено. Ви увійшли як ${user.email}');
+            } else {
+              // свіжий вхід або реєстрація: вітаємо і запамʼятовуємо пошту
+              context.read<SettingsCubit>().rememberEmail(user.email);
+              showAppSnackBar(
+                context,
+                user.vocativeName.isEmpty
+                    ? 'Ласкаво просимо до GardenPlan!'
+                    : 'Вітаємо, ${user.vocativeName}!',
+              );
+            }
+          } else {
+            // після виходу нагадування попереднього користувача не потрібні
+            context.read<ReminderService>().cancelAll().ignore();
+          }
+        },
+        builder: (context, state) => switch (state.status) {
+          AuthStatus.unknown => const _SplashScreen(),
+          AuthStatus.unauthenticated => const LoginScreen(),
+          // ReminderSync планує нагадування за роботами користувача (FR-12)
+          AuthStatus.authenticated => const ReminderSync(child: MainShell()),
+        },
+      ),
+    );
   }
 }
 

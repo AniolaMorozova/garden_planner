@@ -1,20 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garden_planner/app.dart';
-import 'package:garden_planner/core/di/app_dependencies.dart';
 import 'package:garden_planner/core/services/analytics_service.dart';
 import 'package:garden_planner/core/services/crash_reporter.dart';
 import 'package:garden_planner/core/utils/validators.dart';
+import 'package:garden_planner/data/repositories/mock_garden_repository.dart';
+import 'package:garden_planner/data/repositories/settings_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_auth_repository.dart';
 
-/// застосунок із фейковим репозиторієм замість firebase
-Widget buildTestApp(FakeAuthRepository auth) => AppDependencies(
-      authRepository: auth,
-      analytics: const AnalyticsService.disabled(),
-      crashReporter: const CrashReporter.disabled(),
-      child: const GardenPlanApp(),
-    );
+/// застосунок з фейковими репозиторіями замість firebase
+Future<Widget> buildTestApp(FakeAuthRepository auth) async {
+  // SharedPreferences у тестах працює в памʼяті
+  SharedPreferences.setMockInitialValues({});
+  return AppScope(
+    authRepository: auth,
+    gardenRepository: MockGardenRepository(delay: Duration.zero),
+    settingsRepository: await SettingsRepository.create(),
+    analytics: const AnalyticsService.disabled(),
+    crashReporter: const CrashReporter.disabled(),
+    child: const GardenPlanApp(),
+  );
+}
 
 void main() {
   group('Validators', () {
@@ -30,15 +38,16 @@ void main() {
       expect(Validators.newPassword('garden123'), isNull);
     });
 
-    test('імʼя', () {
-      expect(Validators.name(' '), isNotNull);
-      expect(Validators.name('Анна Морозова'), isNull);
-      expect(Validators.name('Anna1'), isNotNull);
+    test('площа ділянки', () {
+      expect(Validators.area(''), isNotNull);
+      expect(Validators.area('abc'), isNotNull);
+      expect(Validators.area('-5'), isNotNull);
+      expect(Validators.area('12,5'), isNull);
     });
   });
 
   testWidgets('без сеансу відкривається екран входу', (tester) async {
-    await tester.pumpWidget(buildTestApp(FakeAuthRepository()));
+    await tester.pumpWidget(await buildTestApp(FakeAuthRepository()));
     await tester.pumpAndSettle();
 
     expect(find.text('Вхід'), findsOneWidget);
@@ -46,7 +55,7 @@ void main() {
   });
 
   testWidgets('порожня форма входу показує помилки валідації', (tester) async {
-    await tester.pumpWidget(buildTestApp(FakeAuthRepository()));
+    await tester.pumpWidget(await buildTestApp(FakeAuthRepository()));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Увійти'));
@@ -59,7 +68,7 @@ void main() {
 
   testWidgets('неправильний пароль показує зрозуміле повідомлення',
       (tester) async {
-    await tester.pumpWidget(buildTestApp(FakeAuthRepository()));
+    await tester.pumpWidget(await buildTestApp(FakeAuthRepository()));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).at(0), 'anna@example.com');
@@ -75,8 +84,9 @@ void main() {
     expect(find.text('Швидкі дії'), findsNothing);
   });
 
-  testWidgets('правильні дані відкривають головний екран', (tester) async {
-    await tester.pumpWidget(buildTestApp(FakeAuthRepository()));
+  testWidgets('після входу видно головний екран і вкладку «Ділянки»',
+      (tester) async {
+    await tester.pumpWidget(await buildTestApp(FakeAuthRepository()));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextFormField).at(0), 'anna@example.com');
@@ -87,6 +97,10 @@ void main() {
 
     expect(find.text('Швидкі дії'), findsOneWidget);
     expect(find.text('Привіт, Анно!'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+
+    // перехід на вкладку «Ділянки» — список із захардкоджених даних
+    await tester.tap(find.text('Ділянки').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Теплиця'), findsWidgets);
   });
 }

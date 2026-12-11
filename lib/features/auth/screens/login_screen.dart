@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show appFlavor;
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../core/di/app_dependencies.dart';
 import '../../../core/router/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -10,24 +11,45 @@ import '../../../core/widgets/feature_snackbar.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/text_divider.dart';
-import '../../../data/repositories/auth_failure.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../../settings/cubit/settings_cubit.dart';
+import '../bloc/auth_form_bloc.dart';
 
 /// екран входу (FR-02)
-class LoginScreen extends StatefulWidget {
+/// BlocProvider створює AuthFormBloc саме для цього екрана
+class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => AuthFormBloc(context.read<AuthRepository>()),
+      child: const _LoginView(),
+    );
+  }
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginView extends StatefulWidget {
+  const _LoginView();
+
+  @override
+  State<_LoginView> createState() => _LoginViewState();
+}
+
+class _LoginViewState extends State<_LoginView> {
   // ключ форми створюємо один раз у стані, а не в build()
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _isLoading = false; // йде запит до firebase
   String? _credentialsError; // помилка від сервера під полем пароля
+
+  @override
+  void initState() {
+    super.initState();
+    // остання пошта зі SharedPreferences (вимога 4)
+    _emailController.text = context.read<SettingsCubit>().state.lastEmail;
+  }
 
   // звільняємо ресурси контролерів, щоб не було витоку памʼяті
   @override
@@ -37,39 +59,28 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _onLoginPressed() async {
+  void _onLoginPressed() {
     FocusScope.of(context).unfocus(); // ховаємо клавіатуру
     setState(() => _credentialsError = null);
 
     // 1. локальна валідація: формат пошти і непорожній пароль
     if (!_formKey.currentState!.validate()) return;
 
-    // messenger беремо до await: після входу AuthGate замінить цей екран
-    final messenger = ScaffoldMessenger.of(context);
-    final auth = context.auth;
+    // 2. надсилаємо подію в BLoC, далі він сам звернеться до firebase
+    context.read<AuthFormBloc>().add(
+          LoginSubmitted(_emailController.text.trim(), _passwordController.text),
+        );
+  }
 
-    setState(() => _isLoading = true);
-    try {
-      // 2. перевірка облікових даних у firebase auth
-      await auth.signIn(
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
-      final name = auth.currentUser?.vocativeName ?? '';
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(name.isEmpty ? 'Вхід виконано' : 'Вітаємо, $name!'),
-        ),
-      );
-      // переходити нікуди не треба: AuthGate сам покаже головний екран
-    } on AuthFailure catch (failure) {
-      if (!mounted) return;
+  /// реакція на стан BLoC: показати помилку (успіх обробляє AuthGate)
+  void _onStateChanged(BuildContext context, AuthFormState state) {
+    if (state is AuthFormFailure) {
       setState(() {
-        if (failure.isWrongCredentials) _credentialsError = failure.message;
+        if (state.failure.isWrongCredentials) {
+          _credentialsError = state.failure.message;
+        }
       });
-      showAppSnackBar(context, failure.message, isError: true);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      showAppSnackBar(context, state.failure.message, isError: true);
     }
   }
 
@@ -77,6 +88,17 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
+    // BlocConsumer: listener — показати помилку, builder — перемалювати кнопку
+    return BlocConsumer<AuthFormBloc, AuthFormState>(
+      listener: _onStateChanged,
+      builder: (context, state) {
+        final isLoading = state is AuthFormLoading;
+        return _buildForm(context, textTheme, isLoading);
+      },
+    );
+  }
+
+  Widget _buildForm(BuildContext context, TextTheme textTheme, bool isLoading) {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -100,6 +122,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+                      if (appFlavor == 'dev')
+                        Text(
+                          'GardenPlan · DEV',
+                          textAlign: TextAlign.center,
+                          style: textTheme.labelLarge,
+                        ),
                       const SizedBox(height: AppSpacing.small),
                       Text(
                         'Увійдіть, щоб продовжити планування',
@@ -116,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.emailAddress, // клавіатура з @
                         textInputAction: TextInputAction.next, // «далі» → до пароля
                         autofillHints: const [AutofillHints.email],
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.email,
                         // підсвічуємо і пошту, якщо дані входу неправильні
                         errorText: _credentialsError == null ? null : '',
@@ -129,7 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         isPassword: true,
                         textInputAction: TextInputAction.done,
                         autofillHints: const [AutofillHints.password],
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.loginPassword,
                         errorText: _credentialsError,
                         onChanged: (_) => _clearServerError(),
@@ -138,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: AppSpacing.large),
                       PrimaryButton(
                         label: 'Увійти',
-                        isLoading: _isLoading,
+                        isLoading: isLoading,
                         onPressed: _onLoginPressed,
                       ),
                       const SizedBox(height: AppSpacing.xs),
@@ -147,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: TextButton(
                           // pushNamed — кладемо екран ПОВЕРХ входу,
                           // «Назад» поверне сюди; передаємо введену пошту
-                          onPressed: _isLoading
+                          onPressed: isLoading
                               ? null
                               : () => Navigator.of(context).pushNamed(
                                     AppRoutes.forgotPassword,
@@ -161,7 +189,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: AppSpacing.medium),
                       SecondaryButton(
                         label: 'Створити обліковий запис',
-                        onPressed: _isLoading
+                        onPressed: isLoading
                             ? null
                             : () => Navigator.of(context)
                                 .pushNamed(AppRoutes.register),

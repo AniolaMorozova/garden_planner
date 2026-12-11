@@ -10,10 +10,13 @@ plugins {
 
 android {
     namespace = "com.example.lab1"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications (ЛР6, FR-12) потребує compileSdk не нижче 37
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     //ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // desugaring потрібен плагіну сповіщень для java.time на старих Android
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -33,6 +36,19 @@ android {
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["gardenAppLabel"] = "GardenPlan Dev"
+        }
+        create("prod") {
+            dimension = "environment"
+            manifestPlaceholders["gardenAppLabel"] = "GardenPlan"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -50,4 +66,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

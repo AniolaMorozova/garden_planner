@@ -76,6 +76,30 @@ abstract final class Validators {
         return null;
       };
 
+  /// назва (ділянки, рослини, роботи): обовʼязкова, 2–40 символів
+  static String? title(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Введіть назву';
+    if (text.length < 2) return 'Назва занадто коротка';
+    if (text.length > 40) return 'Не більше 40 символів';
+    return null;
+  }
+
+  /// площа ділянки: число більше нуля (можна з крапкою або комою)
+  static String? area(String? value) {
+    final text = (value ?? '').trim().replaceAll(',', '.');
+    if (text.isEmpty) return 'Вкажіть площу';
+    final number = double.tryParse(text);
+    if (number == null) return 'Площа має бути числом';
+    if (number <= 0) return 'Площа має бути більшою за 0';
+    if (number > 100000) return 'Занадто велика площа';
+    return null;
+  }
+
+  /// обовʼязковий вибір у випадному списку
+  static String? Function(T?) selected<T>(String message) =>
+      (value) => value == null ? message : null;
+
   /// посилання на фото: обовʼязкове, лише https
   static String? httpsImageUrl(String? value) {
     final text = value?.trim() ?? '';

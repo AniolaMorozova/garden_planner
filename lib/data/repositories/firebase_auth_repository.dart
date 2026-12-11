@@ -2,7 +2,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../core/services/analytics_service.dart';
 import '../../core/services/crash_reporter.dart';
-import '../mock/mock_data.dart';
 import '../models/app_user.dart';
 import 'auth_failure.dart';
 import 'auth_repository.dart';
@@ -39,10 +38,6 @@ class FirebaseAuthRepository implements AuthRepository {
       email: user.email ?? '',
       photoUrl: user.photoURL,
       createdAt: user.metadata.creationTime,
-      // статистика — заглушка, реальні дані будуть з cloud firestore
-      plotsCount: MockData.stats.plots,
-      plantsCount: MockData.stats.plants,
-      tasksCount: MockData.stats.tasks,
     );
   }
 

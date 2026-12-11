@@ -1,27 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../core/di/app_dependencies.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/feature_snackbar.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../data/repositories/auth_failure.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../bloc/auth_form_bloc.dart';
 
 /// екран відновлення пароля через електронну пошту (FR-03)
-class ForgotPasswordScreen extends StatefulWidget {
+class ForgotPasswordScreen extends StatelessWidget {
   const ForgotPasswordScreen({super.key});
 
   @override
-  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => AuthFormBloc(context.read<AuthRepository>()),
+      child: const _ForgotPasswordView(),
+    );
+  }
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _ForgotPasswordView extends StatefulWidget {
+  const _ForgotPasswordView();
+
+  @override
+  State<_ForgotPasswordView> createState() => _ForgotPasswordViewState();
+}
+
+class _ForgotPasswordViewState extends State<_ForgotPasswordView> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
 
-  bool _isLoading = false;
   String? _sentToEmail; // не null — лист надіслано, показуємо підтвердження
 
   @override
@@ -40,26 +52,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  Future<void> _onSendPressed() async {
+  void _onSendPressed() {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
+    context
+        .read<AuthFormBloc>()
+        .add(PasswordResetRequested(_emailController.text.trim()));
+  }
 
-    setState(() => _isLoading = true);
-    try {
-      final email = _emailController.text.trim();
-      await context.auth.sendPasswordResetEmail(email: email);
-      if (!mounted) return;
-      setState(() => _sentToEmail = email);
-    } on AuthFailure catch (failure) {
-      if (!mounted) return;
-      showAppSnackBar(context, failure.message, isError: true);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+  void _onStateChanged(BuildContext context, AuthFormState state) {
+    if (state is AuthFormSuccess) {
+      setState(() => _sentToEmail = _emailController.text.trim());
+    } else if (state is AuthFormFailure) {
+      showAppSnackBar(context, state.failure.message, isError: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return BlocConsumer<AuthFormBloc, AuthFormState>(
+      listener: _onStateChanged,
+      builder: (context, state) =>
+          _buildContent(context, state is AuthFormLoading),
+    );
+  }
+
+  Widget _buildContent(BuildContext context, bool isLoading) {
     final textTheme = Theme.of(context).textTheme;
     final isSent = _sentToEmail != null;
 
@@ -120,14 +138,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         hintText: 'name@example.com',
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.done,
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.email,
                         onFieldSubmitted: (_) => _onSendPressed(),
                       ),
                       const SizedBox(height: AppSpacing.large),
                       PrimaryButton(
                         label: 'Надіслати посилання',
-                        isLoading: _isLoading,
+                        isLoading: isLoading,
                         onPressed: _onSendPressed,
                       ),
                     ] else
@@ -138,7 +156,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     const SizedBox(height: AppSpacing.normal),
                     Center(
                       child: TextButton(
-                        onPressed: _isLoading
+                        onPressed: isLoading
                             ? null
                             : isSent
                                 // ще раз показуємо форму, щоб змінити пошту

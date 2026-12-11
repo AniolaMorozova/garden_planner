@@ -49,9 +49,12 @@ app.*.map.json
 
 # Lab 4 setup logs
 /scripts/logs/
-/report_screens/
+/scripts/report_screens/
 
 # Lab reports (?? ???????????? ?? GitHub)
 /*.docx
 /*.pdf
+/report_screens_lab5/
 
+# ЛР6: ключі Supabase
+supabase.env

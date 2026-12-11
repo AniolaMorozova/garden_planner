@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/di/app_dependencies.dart';
 import '../../../core/router/app_routes.dart';
@@ -9,7 +10,8 @@ import '../../../core/widgets/current_user_builder.dart';
 import '../../../core/widgets/feature_snackbar.dart';
 import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/user_avatar.dart';
-import '../../../data/repositories/auth_failure.dart';
+import '../../auth/bloc/auth_bloc.dart';
+import '../../garden/bloc/garden_bloc.dart';
 import '../widgets/profile_menu_tile.dart';
 import '../widgets/profile_stats_card.dart';
 
@@ -24,21 +26,11 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSigningOut = false;
 
-  Future<void> _logout() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final auth = context.auth;
+  void _logout() {
     setState(() => _isSigningOut = true);
-    try {
-      await auth.signOut();
-      // AuthGate закриє профіль і покаже екран входу
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Ви вийшли з облікового запису')),
-      );
-    } on AuthFailure catch (failure) {
-      if (!mounted) return;
-      showAppSnackBar(context, failure.message, isError: true);
-      setState(() => _isSigningOut = false);
-    }
+    // подія для AuthBloc; AuthGate закриє профіль і покаже екран входу
+    context.read<AuthBloc>().add(AuthLogoutRequested());
+    showAppSnackBar(context, 'Ви вийшли з облікового запису');
   }
 
   /// діалог для перевірки firebase crashlytics (завдання 2)
@@ -154,26 +146,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
               const SizedBox(height: AppSpacing.large),
-              // заглушка: реальна статистика буде з cloud firestore
-              // підписи відмінюються: 6 ділянок, 18 рослин, 42 роботи
-              ProfileStatsCard(
-                stats: [
-                  ProfileStat(
-                    value: user.plotsCount,
-                    label: UkFormat.plural(
-                        user.plotsCount, 'ділянка', 'ділянки', 'ділянок'),
-                  ),
-                  ProfileStat(
-                    value: user.plantsCount,
-                    label: UkFormat.plural(
-                        user.plantsCount, 'рослина', 'рослини', 'рослин'),
-                  ),
-                  ProfileStat(
-                    value: user.tasksCount,
-                    label: UkFormat.plural(
-                        user.tasksCount, 'робота', 'роботи', 'робіт'),
-                  ),
-                ],
+              // статистика рахується з даних GardenBloc
+              // BlocBuilder перемальовує картку, коли змінюються дані саду
+              BlocBuilder<GardenBloc, GardenState>(
+                builder: (context, garden) => ProfileStatsCard(
+                  stats: [
+                    ProfileStat(
+                      value: garden.plots.length,
+                      label: UkFormat.plural(garden.plots.length, 'ділянка',
+                          'ділянки', 'ділянок'),
+                    ),
+                    ProfileStat(
+                      value: garden.plants.length,
+                      label: UkFormat.plural(garden.plants.length, 'рослина',
+                          'рослини', 'рослин'),
+                    ),
+                    ProfileStat(
+                      value: garden.tasks.length,
+                      label: UkFormat.plural(garden.tasks.length, 'робота',
+                          'роботи', 'робіт'),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: AppSpacing.medium),
               ProfileMenuTile(
@@ -190,11 +184,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Navigator.of(context).pushNamed(AppRoutes.changePassword),
               ),
               const Divider(height: 1),
-              // заглушка: сповіщення будуть в окремій лабораторній
+              // налаштування сповіщень зберігаються на пристрої
               ProfileMenuTile(
                 icon: Icons.notifications_none,
-                title: 'Сповіщення',
-                onTap: () => showNotImplemented(context, 'Сповіщення'),
+                title: 'Сповіщення та налаштування',
+                onTap: () =>
+                    Navigator.of(context).pushNamed(AppRoutes.settings),
               ),
               const SizedBox(height: AppSpacing.xl + AppSpacing.small),
               // червоний текст, сіра рамка, як на макеті

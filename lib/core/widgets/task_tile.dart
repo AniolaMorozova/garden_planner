@@ -5,16 +5,20 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 
 /// картка садової роботи з чекбоксом виконання
-/// використовується на головному екрані, згодом — у календарі
+/// використовується на головному екрані, у календарі та на екрані ділянки
 class TaskTile extends StatelessWidget {
   const TaskTile({
     super.key,
     required this.task,
+    required this.subtitle,
     required this.onToggle,
     this.onTap,
   });
 
   final GardenTask task;
+
+  /// другий рядок: «Теплиця (7:00)» — назву ділянки передає екран
+  final String subtitle;
 
   /// колбек: картка повідомляє «користувач змінив галочку на true/false»
   final ValueChanged<bool> onToggle;
@@ -45,7 +49,7 @@ class TaskTile extends StatelessWidget {
                 // Checkbox повертає bool? (може бути null), тому ?? false.
                 onChanged: (value) => onToggle(value ?? false),
               ),
-              const SizedBox(width: AppSpacing.xs),
+              const SizedBox(width: AppSpacing.small),
               // Expanded — текст займає все місце, що лишилося праворуч.
               Expanded(
                 child: Column(
@@ -66,7 +70,7 @@ class TaskTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${task.plotName} (${task.timeLabel})', // «Теплиця (7:00)»
+                      subtitle,
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,

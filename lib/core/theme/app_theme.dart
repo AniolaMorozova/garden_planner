@@ -82,6 +82,18 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.button),
         ),
       ),
+      // чипи вибору у формах (тип роботи, освітлення): без галочки,
+      // вибраний — світло-зелений, як на макеті
+      chipTheme: ChipThemeData(
+        showCheckmark: false,
+        backgroundColor: Colors.white,
+        selectedColor: AppColors.primaryLight,
+        side: const BorderSide(color: AppColors.textSecondary),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.field),
+        ),
+        labelStyle: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+      ),
       dividerTheme: const DividerThemeData(
         color: AppColors.fieldBorder,
         thickness: 1,

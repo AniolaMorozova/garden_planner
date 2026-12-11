@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../core/di/app_dependencies.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/app_text_field.dart';
@@ -8,22 +8,36 @@ import '../../../core/widgets/feature_snackbar.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/requirement_check_row.dart';
 import '../../../data/repositories/auth_failure.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../../auth/bloc/auth_bloc.dart';
+import '../bloc/profile_bloc.dart';
 
 /// зміна пароля (FR-04)
-class ChangePasswordScreen extends StatefulWidget {
+class ChangePasswordScreen extends StatelessWidget {
   const ChangePasswordScreen({super.key});
 
   @override
-  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => ProfileBloc(context.read<AuthRepository>()),
+      child: const _ChangePasswordView(),
+    );
+  }
 }
 
-class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
+class _ChangePasswordView extends StatefulWidget {
+  const _ChangePasswordView();
+
+  @override
+  State<_ChangePasswordView> createState() => _ChangePasswordViewState();
+}
+
+class _ChangePasswordViewState extends State<_ChangePasswordView> {
   final _formKey = GlobalKey<FormState>();
   final _currentController = TextEditingController();
   final _newController = TextEditingController();
   final _repeatController = TextEditingController();
 
-  bool _isLoading = false;
   String? _currentPasswordError; // «поточний пароль неправильний» від firebase
 
   @override
@@ -44,23 +58,23 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     return null;
   }
 
-  Future<void> _onSubmit() async {
+  void _onSubmit() {
     FocusScope.of(context).unfocus();
     setState(() => _currentPasswordError = null);
     if (!_formKey.currentState!.validate()) return;
+    context.read<ProfileBloc>().add(PasswordChangeSubmitted(
+          currentPassword: _currentController.text,
+          newPassword: _newController.text,
+        ));
+  }
 
-    setState(() => _isLoading = true);
-    try {
-      await context.auth.changePassword(
-        currentPassword: _currentController.text,
-        newPassword: _newController.text,
-      );
-      if (!mounted) return;
+  /// реакція на стан ProfileBloc
+  Future<void> _onStateChanged(BuildContext context, ProfileState state) async {
+    if (state is ProfileSaved) {
       showAppSnackBar(context, 'Пароль змінено');
       Navigator.of(context).pop(); // назад у профіль
-    } on AuthFailure catch (failure) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
+    } else if (state is ProfileFailure) {
+      final AuthFailure failure = state.failure;
       if (failure.isWrongCredentials) {
         // повторна автентифікація не пройшла — поточний пароль хибний
         setState(() => _currentPasswordError = 'Поточний пароль неправильний');
@@ -75,7 +89,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   /// firebase вимагає свіжого входу: пропонуємо вийти й увійти знову
   Future<void> _showReLoginDialog(String message) async {
-    final auth = context.auth;
+    final authBloc = context.read<AuthBloc>();
     final reLogin = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -94,11 +108,19 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ],
       ),
     );
-    if (reLogin ?? false) await auth.signOut(); // AuthGate покаже вхід
+    // подія виходу для AuthBloc; AuthGate покаже екран входу
+    if (reLogin ?? false) authBloc.add(AuthLogoutRequested());
   }
 
   @override
   Widget build(BuildContext context) {
+    return BlocConsumer<ProfileBloc, ProfileState>(
+      listener: _onStateChanged,
+      builder: (context, state) => _buildForm(context, state is ProfileSaving),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, bool isLoading) {
     final newPassword = _newController.text;
 
     return Scaffold(
@@ -115,7 +137,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 isPassword: true,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.password],
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 validator: (value) => (value == null || value.isEmpty)
                     ? 'Введіть поточний пароль'
                     : null,
@@ -133,7 +155,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 isPassword: true,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.newPassword],
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 validator: _validateNewPassword,
                 // порожній setState оновлює чек-лист вимог під полями
                 onChanged: (_) => setState(() {}),
@@ -144,7 +166,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 controller: _repeatController,
                 isPassword: true,
                 textInputAction: TextInputAction.done,
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 validator: Validators.repeatPassword(_newController),
                 onFieldSubmitted: (_) => _onSubmit(),
               ),
@@ -162,7 +184,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
               const SizedBox(height: AppSpacing.xl + AppSpacing.small),
               PrimaryButton(
                 label: 'Змінити пароль',
-                isLoading: _isLoading,
+                isLoading: isLoading,
                 onPressed: _onSubmit,
               ),
             ],

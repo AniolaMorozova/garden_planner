@@ -1,24 +1,38 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../core/di/app_dependencies.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/feature_snackbar.dart';
 import '../../../core/widgets/primary_button.dart';
-import '../../../data/repositories/auth_failure.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../bloc/auth_form_bloc.dart';
 
 /// екран реєстрації (FR-01)
-class RegisterScreen extends StatefulWidget {
+/// BlocProvider створює AuthFormBloc для цього екрана
+class RegisterScreen extends StatelessWidget {
   const RegisterScreen({super.key});
 
   @override
-  State<RegisterScreen> createState() => _RegisterScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => AuthFormBloc(context.read<AuthRepository>()),
+      child: const _RegisterView(),
+    );
+  }
 }
 
-class _RegisterScreenState extends State<RegisterScreen> {
+class _RegisterView extends StatefulWidget {
+  const _RegisterView();
+
+  @override
+  State<_RegisterView> createState() => _RegisterViewState();
+}
+
+class _RegisterViewState extends State<_RegisterView> {
   // GlobalKey дає доступ до стану форми: validate() перевіряє всі поля
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
@@ -31,7 +45,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   late final TapGestureRecognizer _termsRecognizer;
 
   bool _agreedToTerms = false; // чи поставлено галочку згоди з умовами
-  bool _isLoading = false; // йде запит до firebase
   String? _emailServerError; // «пошта вже використана» під полем пошти
 
   // initState() викликається один раз, коли екран створюється
@@ -52,7 +65,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  Future<void> _onRegisterPressed() async {
+  void _onRegisterPressed() {
     FocusScope.of(context).unfocus();
     setState(() => _emailServerError = null);
 
@@ -62,29 +75,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    final messenger = ScaffoldMessenger.of(context);
-    final auth = context.auth;
+    // подія для BLoC; після успіху AuthGate сам закриє цей екран
+    context.read<AuthFormBloc>().add(RegisterSubmitted(
+          _nameController.text,
+          _emailController.text,
+          _passwordController.text,
+        ));
+  }
 
-    setState(() => _isLoading = true); // блокуємо повторне надсилання
-    try {
-      await auth.signUp(
-        name: _nameController.text,
-        email: _emailController.text,
-        password: _passwordController.text,
-      );
-      // AuthGate сам закриє цей екран і покаже головний
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Обліковий запис створено. Ласкаво просимо!')),
-      );
-    } on AuthFailure catch (failure) {
-      if (!mounted) return;
-      // помилку пошти показуємо біля поля, решту — у snackbar
+  /// помилку пошти показуємо біля поля, решту — у snackbar
+  void _onStateChanged(BuildContext context, AuthFormState state) {
+    if (state is AuthFormFailure) {
       setState(() {
-        if (failure.isEmailError) _emailServerError = failure.message;
+        if (state.failure.isEmailError) {
+          _emailServerError = state.failure.message;
+        }
       });
-      showAppSnackBar(context, failure.message, isError: true);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      showAppSnackBar(context, state.failure.message, isError: true);
     }
   }
 
@@ -92,6 +99,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
+    return BlocConsumer<AuthFormBloc, AuthFormState>(
+      listener: _onStateChanged,
+      // поки йде запит — кнопка з індикатором, поля заблоковані
+      builder: (context, state) =>
+          _buildForm(context, textTheme, state is AuthFormLoading),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, TextTheme textTheme, bool isLoading) {
     return Scaffold(
       // стрілка «назад» зʼявляється автоматично
       appBar: AppBar(title: const Text('Реєстрація')),
@@ -126,7 +142,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.name],
                         maxLength: Validators.maxNameLength,
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.name,
                       ),
                       const SizedBox(height: AppSpacing.large),
@@ -138,7 +154,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.email],
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.email,
                         errorText: _emailServerError,
                         onChanged: (_) {
@@ -156,7 +172,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         isPassword: true,
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.newPassword],
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator: Validators.newPassword,
                       ),
                       const SizedBox(height: AppSpacing.normal),
@@ -166,7 +182,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         controller: _repeatController,
                         isPassword: true,
                         textInputAction: TextInputAction.done,
-                        enabled: !_isLoading,
+                        enabled: !isLoading,
                         validator:
                             Validators.repeatPassword(_passwordController),
                       ),
@@ -176,7 +192,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           Checkbox(
                             value: _agreedToTerms,
                             // Ставимо/знімаємо галочку і перебудовуємо екран.
-                            onChanged: _isLoading
+                            onChanged: isLoading
                                 ? null
                                 : (value) => setState(
                                       () => _agreedToTerms = value ?? false,
@@ -210,7 +226,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       const SizedBox(height: AppSpacing.medium),
                       PrimaryButton(
                         label: 'Зареєструватися',
-                        isLoading: _isLoading,
+                        isLoading: isLoading,
                         // null → кнопка неактивна, поки немає згоди з умовами
                         onPressed: _agreedToTerms ? _onRegisterPressed : null,
                       ),
@@ -224,7 +240,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                           TextButton(
                             // pop() — повертаємось на вхід
-                            onPressed: _isLoading
+                            onPressed: isLoading
                                 ? null
                                 : () => Navigator.of(context).pop(),
                             child: const Text('Увійти'),

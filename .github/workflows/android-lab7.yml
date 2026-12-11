@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main, codex/lab7]
+    tags: ['lab7-dev-*']
   workflow_dispatch:
     inputs:
       distribute:
@@ -36,7 +37,7 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: Restore the tester signing key
-        if: github.event_name == 'workflow_dispatch' && inputs.distribute
+        if: startsWith(github.ref, 'refs/tags/lab7-dev-') || (github.event_name == 'workflow_dispatch' && inputs.distribute)
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -59,7 +60,7 @@ jobs:
           path: build/app/outputs/flutter-apk/app-dev-debug.apk
           if-no-files-found: error
       - name: Deliver to Firebase App Distribution
-        if: github.event_name == 'workflow_dispatch' && inputs.distribute
+        if: startsWith(github.ref, 'refs/tags/lab7-dev-') || (github.event_name == 'workflow_dispatch' && inputs.distribute)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_TESTERS: ${{ vars.FIREBASE_TESTERS }}
